@@ -1029,7 +1029,7 @@ throw new Error('Hanya Admin boleh memuat naik rajah.');
 }
 
 const extension = file.name.split('.').pop().toLowerCase();
-const path = ${user.id}/${Date.now()}-${crypto.randomUUID()}.${extension};
+const path = `${user.id}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
 
 const { error: uploadError } = await sb.storage
 .from(QUESTION_IMAGE_BUCKET)
@@ -1054,40 +1054,7 @@ image_alt: $('maQText').value.trim()
   async function saveQuestion(event) {
     event.preventDefault();
     const form = $('maQuestionForm');
-    $('maQImage')?.addEventListener('change', () => {
-const file = $('maQImage').files?.[0];
-const preview = $('maQImagePreview');
-const status = $('maQImageStatus');
-
-preview.innerHTML = '';
-
-if (!file) return;
-
-if (file.size > 5 * 1024 * 1024) {
-status.textContent = 'Saiz gambar melebihi 5MB.';
-status.style.color = '#b42318';
-$('maQImage').value = '';
-return;
-}
-
-const url = URL.createObjectURL(file);
-
-preview.innerHTML = <img src="${url}" alt="Pratonton rajah soalan" style="max-width:100%;max-height:260px;border-radius:10px;border:1px solid #ddd" >;
-
-status.textContent = 'Rajah sedia untuk dimuat naik.';
-status.style.color = '#16865b';
-});
-
-$('maQRemoveImage')?.addEventListener('click', () => {
-  $('maQImage').value = '';
-  $('maQImagePreview').innerHTML = '';
-  editingQuestionImageUrl = null;
-  removeQuestionImage = true;
-
-  $('maQImageStatus').textContent =
-    'Rajah akan dibuang apabila perubahan disimpan.';
-  $('maQImageStatus').style.color = '#b42318';
-});
+  
     const status = $('maQStatus');
     const button = $('maQSave');
     if (!form || !status || !button) return;
@@ -1263,8 +1230,8 @@ removeQuestionImage = false;
 $('maQImage').value = '';
 
 $('maQImagePreview').innerHTML = item.image_url
-? <img src="${esc(item.image_url)}" alt="${esc(item.image_alt || 'Rajah soalan')}" style="max-width:100%;max-height:260px;border-radius:10px;border:1px solid #ddd">
-: '';
+  ? `<img src="${esc(item.image_url)}" alt="${esc(item.image_alt || 'Rajah soalan')}" style="max-width:100%;max-height:260px;border-radius:10px;border:1px solid #ddd">`
+  : '';
 
 $('maQImageStatus').textContent = item.image_url
 ? 'Rajah sedia ada. Pilih fail baharu jika mahu menggantikannya.'
@@ -1760,7 +1727,40 @@ $('maQImageStatus').textContent = item.image_url
     $('maQuestionFilter')?.addEventListener('change',refreshQuestionBank);
     $('maQuestionForm')?.addEventListener('submit',saveQuestion);
     $('maQCancelEdit')?.addEventListener('click',cancelQuestionEdit);
+$('maQImage')?.addEventListener('change', () => {
+  const file = $('maQImage').files?.[0];
+  const preview = $('maQImagePreview');
+  const status = $('maQImageStatus');
 
+  preview.innerHTML = '';
+
+  if (!file) return;
+
+  if (file.size > 5 * 1024 * 1024) {
+    status.textContent = 'Saiz gambar melebihi 5MB.';
+    status.style.color = '#b42318';
+    $('maQImage').value = '';
+    return;
+  }
+
+  const url = URL.createObjectURL(file);
+
+  preview.innerHTML = `<img src="${url}" alt="Pratonton rajah soalan" style="max-width:100%;max-height:260px;border-radius:10px;border:1px solid #ddd">`;
+
+  status.textContent = 'Rajah sedia untuk dimuat naik.';
+  status.style.color = '#16865b';
+});
+
+$('maQRemoveImage')?.addEventListener('click', () => {
+  $('maQImage').value = '';
+  $('maQImagePreview').innerHTML = '';
+  editingQuestionImageUrl = null;
+  removeQuestionImage = true;
+
+  $('maQImageStatus').textContent =
+    'Rajah akan dibuang apabila perubahan disimpan.';
+  $('maQImageStatus').style.color = '#b42318';
+});
     $('maQType')?.addEventListener('change',()=>{
       const objective=$('maQType').value==='objective';
       $('maQObjectiveFields').style.display=objective?'block':'none';
