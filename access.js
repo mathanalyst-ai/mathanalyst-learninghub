@@ -10,6 +10,10 @@
   const sb = window.supabaseClient ||
     (typeof supabaseClient !== 'undefined' ? supabaseClient : null);
   const BUCKET = 'html-exercises';
+  const QUESTION_IMAGE_BUCKET = 'question-images';
+let editingQuestionImagePath = null;
+let editingQuestionImageUrl = null;
+let removeQuestionImage = false;
   const $ = id => document.getElementById(id);
   let editingQuestionId = null;
   let editingQuestionStatus = 'draft';
@@ -469,6 +473,22 @@
             </div>
             <label for="maQText"><b>Soalan</b></label>
             <textarea id="maQText" rows="4" style="width:100%;margin:8px 0" required placeholder="Masukkan soalan di sini..."></textarea>
+            <div style="margin:12px 0">
+  <label for="maQImage"><b>Rajah / Gambar Soalan</b></label>
+  <input
+    id="maQImage"
+    type="file"
+    accept="image/png,image/jpeg,image/webp"
+    style="display:block;width:100%;margin:8px 0"
+  >
+  <div id="maQImagePreview" style="margin-top:10px"></div>
+  <div id="maQImageStatus" class="ma-status">
+    Pilihan: JPG, PNG atau WEBP. Maksimum 5MB.
+  </div>
+  <button id="maQRemoveImage" type="button" class="secondary">
+    Buang Rajah
+  </button>
+</div>
             <div id="maQObjectiveFields">
               <h4>Pilihan jawapan</h4>
               <div class="ma-access-row"><input id="maQOptionA" placeholder="Pilihan A"><input id="maQOptionB" placeholder="Pilihan B"></div>
@@ -976,10 +996,98 @@
   // =============================================
   // QUESTION BANK CRUD
   // =============================================
+async function uploadQuestionImage() {
+const input = $('maQImage');
+const file = input?.files?.[0];
 
+if (!file) {
+return {
+image_url: editingQuestionImageUrl,
+image_path: editingQuestionImagePath,
+image_alt: ''
+};
+}
+
+const allowedTypes = [
+'image/jpeg',
+'image/png',
+'image/webp'
+];
+
+if (!allowedTypes.includes(file.type)) {
+throw new Error('Format gambar mestilah JPG, PNG atau WEBP.');
+}
+
+if (file.size > 5 * 1024 * 1024) {
+throw new Error('Saiz gambar melebihi 5MB.');
+}
+
+const user = await getUser();
+
+if (!user || !(await isAdmin())) {
+throw new Error('Hanya Admin boleh memuat naik rajah.');
+}
+
+const extension = file.name.split('.').pop().toLowerCase();
+const path = ${user.id}/${Date.now()}-${crypto.randomUUID()}.${extension};
+
+const { error: uploadError } = await sb.storage
+.from(QUESTION_IMAGE_BUCKET)
+.upload(path, file, {
+cacheControl: '3600',
+upsert: false,
+contentType: file.type
+});
+
+if (uploadError) throw uploadError;
+
+const { data } = sb.storage
+.from(QUESTION_IMAGE_BUCKET)
+.getPublicUrl(path);
+
+return {
+image_url: data.publicUrl,
+image_path: path,
+image_alt: $('maQText').value.trim()
+};
+}
   async function saveQuestion(event) {
     event.preventDefault();
     const form = $('maQuestionForm');
+    $('maQImage')?.addEventListener('change', () => {
+const file = $('maQImage').files?.[0];
+const preview = $('maQImagePreview');
+const status = $('maQImageStatus');
+
+preview.innerHTML = '';
+
+if (!file) return;
+
+if (file.size > 5 * 1024 * 1024) {
+status.textContent = 'Saiz gambar melebihi 5MB.';
+status.style.color = '#b42318';
+$('maQImage').value = '';
+return;
+}
+
+const url = URL.createObjectURL(file);
+
+preview.innerHTML = <img src="${url}" alt="Pratonton rajah soalan" style="max-width:100%;max-height:260px;border-radius:10px;border:1px solid #ddd" >;
+
+status.textContent = 'Rajah sedia untuk dimuat naik.';
+status.style.color = '#16865b';
+});
+
+$('maQRemoveImage')?.addEventListener('click', () => {
+  $('maQImage').value = '';
+  $('maQImagePreview').innerHTML = '';
+  editingQuestionImageUrl = null;
+  removeQuestionImage = true;
+
+  $('maQImageStatus').textContent =
+    'Rajah akan dibuang apabila perubahan disimpan.';
+  $('maQImageStatus').style.color = '#b42318';
+});
     const status = $('maQStatus');
     const button = $('maQSave');
     if (!form || !status || !button) return;
@@ -1016,21 +1124,27 @@
       if (userError) throw userError;
       if (!userData.user) throw new Error('Sesi Admin tidak dijumpai.');
 
-      const record = {
-        subject:$('maQSubject').value,
-        school_level:$('maQLevel').value,
-        topic,
-        question_type:type,
-        question_text:question,
-        options,
-        correct_answer:correctAnswer,
-        expected_answer:expectedAnswer,
-        explanation:$('maQExplanation').value.trim(),
-        marks,
-        difficulty:$('maQDifficulty').value,
-        status:editingQuestionId ? editingQuestionStatus : 'draft',
-        created_by:userData.user.id
-      };
+     const oldImagePath = editingQuestionImagePath;
+     const imageData = await uploadQuestionImage();
+
+const record = {
+  subject: $('maQSubject').value,
+  school_level: $('maQLevel').value,
+  topic,
+  question_type: type,
+  question_text: question,
+  options,
+  correct_answer: correctAnswer,
+  expected_answer: expectedAnswer,
+  explanation: $('maQExplanation').value.trim(),
+  marks,
+  difficulty: $('maQDifficulty').value,
+  status: editingQuestionId ? editingQuestionStatus : 'draft',
+  created_by: userData.user.id,
+  image_url: removeQuestionImage ? null : imageData.image_url,
+  image_path: removeQuestionImage ? null : imageData.image_path,
+  image_alt: removeQuestionImage ? null : imageData.image_alt
+};
 
       let error;
       if (editingQuestionId) {
@@ -1040,8 +1154,30 @@
       }
       if (error) throw error;
 
+const newImagePath = removeQuestionImage
+  ? null
+  : imageData.image_path;
+
+if (oldImagePath && oldImagePath !== newImagePath) {
+  const { error: removeError } = await sb.storage
+    .from(QUESTION_IMAGE_BUCKET)
+    .remove([oldImagePath]);
+
+  if (removeError) {
+    console.warn('Rajah lama belum dapat dipadam:', removeError.message);
+  }
+}
+      
       editingQuestionId = null;
       editingQuestionStatus = 'draft';
+      editingQuestionImagePath = null;
+editingQuestionImageUrl = null;
+removeQuestionImage = false;
+
+$('maQImage').value = '';
+$('maQImagePreview').innerHTML = '';
+$('maQImageStatus').textContent =
+  'Pilihan: JPG, PNG atau WEBP. Maksimum 5MB.';
       form.reset();
       $('maQSave').textContent = 'Simpan Soalan';
       $('maQObjectiveFields').style.display = 'block';
@@ -1058,6 +1194,13 @@
   function cancelQuestionEdit() {
     editingQuestionId = null;
     editingQuestionStatus = 'draft';
+    editingQuestionImagePath = null;
+editingQuestionImageUrl = null;
+removeQuestionImage = false;
+
+if ($('maQImage')) $('maQImage').value = '';
+if ($('maQImagePreview')) $('maQImagePreview').innerHTML = '';
+if ($('maQImageStatus')) $('maQImageStatus').textContent = 'Pilihan: JPG, PNG atau WEBP. Maksimum 5MB.';
     $('maQuestionForm')?.reset();
     if ($('maQSave')) $('maQSave').textContent = 'Simpan Soalan';
     if ($('maQObjectiveFields')) $('maQObjectiveFields').style.display = 'block';
@@ -1113,6 +1256,19 @@
         $('maQTopic').value=item.topic||'';
         $('maQType').value=item.question_type||'objective';
         $('maQText').value=item.question_text||'';
+        editingQuestionImageUrl = item.image_url || null;
+editingQuestionImagePath = item.image_path || null;
+removeQuestionImage = false;
+
+$('maQImage').value = '';
+
+$('maQImagePreview').innerHTML = item.image_url
+? <img src="${esc(item.image_url)}" alt="${esc(item.image_alt || 'Rajah soalan')}" style="max-width:100%;max-height:260px;border-radius:10px;border:1px solid #ddd">
+: '';
+
+$('maQImageStatus').textContent = item.image_url
+? 'Rajah sedia ada. Pilih fail baharu jika mahu menggantikannya.'
+: 'Tiada rajah dilampirkan.';
         const o=item.options||{};
         $('maQOptionA').value=o.A||'';$('maQOptionB').value=o.B||'';$('maQOptionC').value=o.C||'';$('maQOptionD').value=o.D||'';
         $('maQCorrect').value=item.correct_answer||'';
