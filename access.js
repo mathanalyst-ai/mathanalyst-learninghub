@@ -764,9 +764,44 @@ let removeQuestionImage = false;
           if (!row) return;
           button.disabled = true;
           try {
-            const {data,error} = await sb.storage.from(BUCKET).createSignedUrl(row.storage_path,300);
-            if (error) throw error;
-            window.open(data.signedUrl,'_blank','noopener');
+           const { data, error } = await sb.storage
+  .from(BUCKET)
+  .createSignedUrl(row.storage_path, 300);
+
+if (error) throw error;
+
+// Buka tab kosong semasa klik masih dalam tindakan pengguna
+const quizWindow = window.open('about:blank', '_blank');
+
+if (!quizWindow) {
+  throw new Error('Pelayar menyekat tab baharu. Benarkan pop-up untuk laman ini.');
+}
+
+try {
+  const response = await fetch(data.signedUrl);
+
+  if (!response.ok) {
+    throw new Error('Gagal mendapatkan fail kuiz daripada Storage.');
+  }
+
+  const htmlText = await response.text();
+
+  // Paksa pelayar membaca fail sebagai halaman HTML
+  const htmlBlob = new Blob(
+    [htmlText],
+    { type: 'text/html;charset=utf-8' }
+  );
+
+  const quizUrl = URL.createObjectURL(htmlBlob);
+  quizWindow.location.href = quizUrl;
+
+  // Bersihkan URL selepas halaman sempat dibuka
+  setTimeout(() => URL.revokeObjectURL(quizUrl), 60000);
+
+} catch (error) {
+  quizWindow.close();
+  throw error;
+}
           } catch(error) {
             alert('Tidak dapat membuka latihan: ' + error.message);
           } finally {
